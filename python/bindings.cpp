@@ -96,6 +96,34 @@ struct Index {
 
         return result;
     }
+
+    auto search_batch(py_float_array& query, uint32_t knn) const {
+        auto buffer = query.request();
+        size_t num = 0;
+        size_t dim = 0;
+        get_arr_shape(buffer, num, dim);
+        if (buffer.ndim != 2 || dim != index->dimension()) {
+            throw py::value_error(
+                "Batch query must have shape (nq, index.dimension)"
+            );
+        }
+
+        py_uint_array result({num, static_cast<size_t>(knn)});
+        auto* result_ptr = static_cast<uint32_t*>(result.request().ptr);
+        const auto* query_ptr = static_cast<const float*>(buffer.ptr);
+        {
+            py::gil_scoped_release release;
+            for (size_t i = 0; i < num; ++i) {
+                index->search(
+                    query_ptr + (i * index->dimension()),
+                    knn,
+                    result_ptr + (i * knn)
+                );
+            }
+        }
+
+        return result;
+    }
 };
 
 PYBIND11_MODULE(symphonyqg, m) {
@@ -121,5 +149,6 @@ PYBIND11_MODULE(symphonyqg, m) {
             py::arg("num_iter") = 3,
             py::arg("num_thread") = UINT_MAX
         )
-        .def("search", &Index::search, py::arg("query"), py::arg("k"));
+        .def("search", &Index::search, py::arg("query"), py::arg("k"))
+        .def("search_batch", &Index::search_batch, py::arg("query"), py::arg("k"));
 }
